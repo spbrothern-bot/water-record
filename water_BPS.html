@@ -1,0 +1,292 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>บันทึกค่าน้ำ BPS Thailand & Sisophon (V.Bilingual)</title>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/html2pdf.js/0.10.1/html2pdf.bundle.min.js"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Sarabun:wght@400;700&display=swap');
+        :root { --primary: #2ecc71; --danger: #e74c3c; --neutral: #95a5a6; --info: #3498db; --holiday: #fff176; --sunday: #ffebee; --location: #8e44ad; }
+        body { font-family: 'Sarabun', sans-serif; background: #f0f2f5; margin: 0; padding: 10px; display: flex; flex-direction: column; align-items: center; }
+        
+        .location-panel { background: #34495e; padding: 10px; border-radius: 12px; display: flex; gap: 10px; margin-bottom: 10px; width: 100%; max-width: 800px; justify-content: center; }
+        .btn-loc { background: transparent; border: 2px solid white; color: white; opacity: 0.6; padding: 10px 20px; border-radius: 6px; cursor: pointer; font-weight: bold; }
+        .btn-loc.active { background: var(--location); border-color: var(--location); opacity: 1; }
+
+        .control-panel { background: white; padding: 15px; border-radius: 12px; display: flex; gap: 10px; margin-bottom: 15px; box-shadow: 0 4px 6px rgba(0,0,0,0.1); width: 100%; max-width: 800px; justify-content: center; }
+        .table-paper { width: 210mm; background: white; padding: 20px; border-radius: 5px; box-shadow: 0 0 10px rgba(0,0,0,0.1); }
+        .header { text-align: center; border: 1px solid #333; background: #cccccc; padding: 10px; margin-bottom: 10px; }
+        table { width: 100%; border-collapse: collapse; }
+        th, td { border: 1px solid #333; padding: 5px; text-align: center; font-size: 14px; height: 35px; }
+        .sunday { background-color: var(--sunday) !important; }
+        .holiday { background-color: var(--holiday) !important; }
+        input, select { width: 100%; border: none; text-align: center; background: transparent; font-size: 15px; outline: none; font-family: 'Sarabun', sans-serif; }
+        button { padding: 10px 15px; border: none; border-radius: 6px; color: white; cursor: pointer; font-weight: bold; transition: 0.3s; }
+        .btn-save { background: var(--primary); } 
+        .btn-print { background: var(--neutral); }
+        .btn-pdf { background: var(--info); }
+        #status-bar { position: fixed; top: 0; width: 100%; height: 5px; background: #3498db; display: none; z-index: 1000; }
+        @media print { .control-panel, .location-panel, #status-bar { display: none !important; } body { background: white; } .table-paper { box-shadow: none; width: 100%; } }
+    </style>
+</head>
+<body onload="init()">
+
+<div id="status-bar"></div>
+
+<div class="location-panel">
+    <button id="loc-th" class="btn-loc active" onclick="switchLocation('TH')">🇹🇭 BPS Thailand</button>
+    <button id="loc-si" class="btn-loc" onclick="switchLocation('SI')">🇰🇭 BPS Sisophon</button>
+</div>
+
+<div class="control-panel">
+    <select id="mSel" onchange="initTable(); loadFromCloud();" style="width: auto; border: 1px solid #ccc; border-radius: 4px; padding: 5px;"></select>
+    <select id="ySel" onchange="initTable(); loadFromCloud();" style="width: auto; border: 1px solid #ccc; border-radius: 4px; padding: 5px;"></select>
+    <button class="btn-save" onclick="saveToCloud()">💾 Save to Cloud</button>
+    <button class="btn-print" onclick="window.print()">🖨️ Print</button>
+    <button class="btn-pdf" onclick="exportToPDF()">📄 Export PDF</button>
+</div>
+
+<div class="table-paper" id="pdf-area">
+    <div class="header">
+        <h2 id="mainTitle" style="margin:0; font-size:18px;">บันทึกการใช้น้ำ (BPS Thailand)</h2>
+        <h3 id="subTitle" style="margin:0; font-size:16px; font-weight: normal;"></h3>
+        <p id="periodTitle" style="margin:5px 0; font-weight:bold; font-size: 16px;"></p>
+    </div>
+    <table id="mainTable">
+        <thead>
+            <tr style="background: #f8f9fa;">
+                <th width="12%">วันที่</th>
+                <th width="15%">เริ่มงาน</th>
+                <th width="20%">เวลาเลิกงาน</th>
+                <th width="15%">เลข Meter</th>
+                <th width="13%">ใช้น้ำ (M³)</th>
+                <th width="25%">ผู้บันทึก</th>
+            </tr>
+        </thead>
+        <tbody></tbody>
+        <tfoot>
+            <tr style="background:#eeeeee; font-weight:bold">
+                <td colspan="4" style="text-align:right">รวมประจำเดือน</td>
+                <td id="totalUsage" style="color: blue;">0.00</td>
+                <td>M³</td>
+            </tr>
+        </tfoot>
+    </table>
+</div>
+
+<script>
+    const CONFIG = {
+        TH: {
+            url: 'https://script.google.com/macros/s/AKfycbzLQ_Ic55g8RcbB4FomXZvoeWqLmKo_aZyXZjZumrkXzxe_hMOBl3Afk68XZg0rUo69/exec',
+            title: 'บันทึกการใช้น้ำ (BPS Thailand)',
+            sub: '',
+            times: ['17.00 น.', '19.00 น.', '20.30 น.'],
+            staff: ['Moe win', 'Tin myo']
+        },
+        SI: {
+            url: 'https://script.google.com/macros/s/AKfycbzC3vWmE66yXeBk2Sct7awDYwTe9N7EvVKOArx-6aynL7lkSn6MhrJQ9K1DtjkI2MU6/exec',
+            title: 'บันทึกการใช้น้ำ/วัน (BPS Sisophon)',
+            sub: 'កំណត់ត្រាការប្រើប្រាស់ទឹក (BPS Sisophon)',
+            times: ['16.30 น.', '18.30 น.', '20.30 น.'],
+            staff: ['ช่างอ้อน', 'คิม', 'ทอน']
+        }
+    };
+
+    let currentLoc = 'TH';
+    let SCRIPT_URL = CONFIG.TH.url;
+    const months = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน", "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"];
+    let prevMonthLastMeter = 0;
+
+    function switchLocation(loc) {
+        currentLoc = loc;
+        SCRIPT_URL = CONFIG[loc].url;
+        document.getElementById('mainTitle').innerText = CONFIG[loc].title;
+        document.getElementById('subTitle').innerText = CONFIG[loc].sub;
+        document.getElementById('loc-th').classList.toggle('active', loc === 'TH');
+        document.getElementById('loc-si').classList.toggle('active', loc === 'SI');
+        initTable();
+        loadFromCloud();
+    }
+
+    async function init() {
+        const ms = document.getElementById('mSel');
+        const ys = document.getElementById('ySel');
+        const now = new Date();
+        months.forEach((m, i) => ms.add(new Option(m, i)));
+        for(let y=2025; y<=2030; y++) ys.add(new Option(`พ.ศ. ${y+543}`, y));
+        ms.value = now.getMonth(); 
+        ys.value = now.getFullYear(); 
+        initTable();
+        await loadFromCloud(); 
+    }
+
+    function initTable() {
+        const m = parseInt(document.getElementById('mSel').value);
+        const y = parseInt(document.getElementById('ySel').value);
+        const now = new Date();
+        const conf = CONFIG[currentLoc];
+        document.getElementById('periodTitle').innerText = `ประจำเดือน ${months[m]} ${y+543}`;
+        const tbody = document.querySelector('#mainTable tbody');
+        tbody.innerHTML = '';
+        const lastDay = new Date(y, m + 1, 0).getDate();
+
+        for(let d=1; d<=lastDay; d++) {
+            const iterDate = new Date(y, m, d);
+            if (iterDate > now) break; 
+            const isSun = iterDate.getDay() === 0;
+            const tr = document.createElement('tr');
+            
+            // เงื่อนไขเปิดช่องเริ่มงานวันที่ 2/01/26 ให้พิมพ์ได้
+            const isJan2 = (y === 2026 && m === 0 && d === 2);
+            const startAttr = isJan2 ? "" : "readonly";
+            const startStyle = isJan2 ? "background: #fffdf0; border: 1px dashed #ccc;" : "";
+
+            tr.innerHTML = `
+                <td>${d}/${m+1}/${y.toString().slice(-2)}</td>
+                <td><input type="number" step="0.01" id="start-${d}" ${startAttr} style="${startStyle}" oninput="recalc()"></td>
+                <td>
+                    <select id="end-${d}" onchange="recalc()">
+                        <option value=""></option>
+                        ${conf.times.map(t => `<option value="${t}">${t}</option>`).join('')}
+                        <option value="วันหยุด">วันหยุด</option>
+                    </select>
+                </td>
+                <td><input type="number" step="0.01" id="meter-${d}" oninput="recalc()" onkeydown="handleEnter(event)"></td>
+                <td id="use-${d}" style="font-weight:bold;">0.00</td>
+                <td>
+                    <select id="rec-${d}">
+                        <option value=""></option>
+                        ${conf.staff.map(s => `<option value="${s}">${s}</option>`).join('')}
+                    </select>
+                </td>
+            `;
+            if(isSun) tr.className = 'sunday';
+            tbody.appendChild(tr);
+        }
+        recalc();
+    }
+
+    function handleEnter(e) { if (e.key === 'Enter') { e.preventDefault(); saveToCloud(); } }
+
+    function recalc() {
+        const m = parseInt(document.getElementById('mSel').value);
+        const y = parseInt(document.getElementById('ySel').value);
+        let runner = 0;
+        
+        if (y === 2026 && m === 0) { runner = 213.21; } 
+        else if (y > 2026 || (y === 2026 && m >= 1)) { runner = prevMonthLastMeter; }
+
+        let total = 0;
+        document.querySelectorAll('#mainTable tbody tr').forEach((tr, i) => {
+            const d = i + 1;
+            const isJan2 = (y === 2026 && m === 0 && d === 2);
+            const end = document.getElementById(`end-${d}`).value;
+            const meterI = document.getElementById(`meter-${d}`);
+            const startI = document.getElementById(`start-${d}`);
+            const useC = document.getElementById(`use-${d}`);
+
+            // ถ้าเป็นวันที่ 2 ม.ค. ให้ใช้ค่าที่พิมพ์เองในช่องเริ่มงานแทน runner เดิม
+            if (isJan2 && startI.value !== "") {
+                runner = parseFloat(startI.value);
+            }
+
+            tr.classList.remove('holiday');
+            if(end === "วันหยุด") tr.classList.add('holiday');
+            
+            if (end === "วันหยุด" || tr.classList.contains('sunday')) {
+                if(!isJan2) startI.value = ""; 
+                useC.innerText = "0.00";
+                const mVal = parseFloat(meterI.value);
+                if(!isNaN(mVal) && mVal > 0) runner = mVal;
+            } else {
+                if(!isJan2) startI.value = (runner > 0) ? runner.toFixed(2) : "";
+                const curM = parseFloat(meterI.value) || 0;
+                if (curM > 0 && runner > 0) {
+                    const diff = curM - runner;
+                    useC.innerText = (diff >= 0) ? diff.toFixed(2) : "0.00";
+                    total += (diff >= 0) ? diff : 0;
+                    runner = curM;
+                } else {
+                    useC.innerText = "0.00";
+                    if (curM > 0) runner = curM;
+                }
+            }
+        });
+        document.getElementById('totalUsage').innerText = total.toFixed(2);
+    }
+
+    async function loadFromCloud() {
+        document.getElementById('status-bar').style.display = 'block';
+        const m = parseInt(document.getElementById('mSel').value);
+        const y = parseInt(document.getElementById('ySel').value);
+        const currentPeriod = `${months[m]} ${y+543}`;
+        if (!(y === 2026 && m === 0)) {
+            const prevM = m === 0 ? 11 : m - 1;
+            const prevY = m === 0 ? y - 1 : y;
+            const prevPeriod = `${months[prevM]} ${prevY+543}`;
+            try {
+                const resPrev = await fetch(`${SCRIPT_URL}?period=${encodeURIComponent(prevPeriod)}`);
+                const dataPrev = await resPrev.json();
+                if(dataPrev && dataPrev.length > 0) {
+                    const lastValid = [...dataPrev].reverse().find(r => parseFloat(r.meter) > 0);
+                    prevMonthLastMeter = lastValid ? parseFloat(lastValid.meter) : 0;
+                }
+            } catch(e) { prevMonthLastMeter = 0; }
+        }
+        try {
+            const res = await fetch(`${SCRIPT_URL}?period=${encodeURIComponent(currentPeriod)}&t=${Date.now()}`);
+            const data = await res.json();
+            if(data && data.length > 0) {
+                data.forEach((row, i) => {
+                    const d = i + 1;
+                    const start = document.getElementById(`start-${d}`);
+                    const end = document.getElementById(`end-${d}`);
+                    const meter = document.getElementById(`meter-${d}`);
+                    const rec = document.getElementById(`rec-${d}`);
+                    if(end) {
+                        if(start && row.start) start.value = row.start;
+                        end.value = row.end || "";
+                        meter.value = row.meter || "";
+                        rec.value = row.recorder || "";
+                    }
+                });
+            }
+        } catch(e) { console.log("New month sync..."); }
+        recalc();
+        document.getElementById('status-bar').style.display = 'none';
+    }
+
+    async function saveToCloud() {
+        document.getElementById('status-bar').style.display = 'block';
+        const p = document.getElementById('periodTitle').innerText.replace("ประจำเดือน ", "");
+        const rows = Array.from(document.querySelectorAll('#mainTable tbody tr')).map((tr, i) => ({
+            date: tr.cells[0].innerText,
+            start: document.getElementById(`start-${i+1}`).value,
+            end: document.getElementById(`end-${i+1}`).value,
+            meter: document.getElementById(`meter-${i+1}`).value,
+            usage: document.getElementById(`use-${i+1}`).innerText,
+            recorder: document.getElementById(`rec-${i+1}`).value
+        }));
+        try {
+            await fetch(SCRIPT_URL, { method: 'POST', body: JSON.stringify({ period: p, rows }) });
+        } catch(e) { alert("Save Error!"); }
+        document.getElementById('status-bar').style.display = 'none';
+    }
+
+    function exportToPDF() {
+        const element = document.getElementById('pdf-area');
+        const period = document.getElementById('periodTitle').innerText;
+        const locName = currentLoc === 'TH' ? 'Thailand' : 'Sisophon';
+        const opt = {
+            margin: 10,
+            filename: `บันทึกค่าน้ำ_${locName}_${period}.pdf`,
+            image: { type: 'jpeg', quality: 0.98 },
+            html2canvas: { scale: 2 },
+            jsPDF: { unit: 'mm', format: 'a4', orientation: 'portrait' }
+        };
+        html2pdf().set(opt).from(element).save();
+    }
+</script>
+</body>
+</html>
